@@ -1,0 +1,76 @@
+# MLCC Research Collaboration Portal
+
+Version 0.1, interactive review preview for the Research Department of MedServe–LUTH Cancer Centre.
+
+## Review scope
+
+This first release demonstrates the complete applicant and staff review experience. It is **not a production research submission service**. Use fictitious details and sample attachments only.
+
+- Responsive public landing page, collaborator directory and application guidance.
+- Ten consultant entries derived from the existing Google Form. Qualifications, detailed biographies, interests and photographs await consultant verification. No degrees or specialist interests are invented.
+- Six-step form, conditional fields, draft saving, repeatable investigators and additional MLCC staff.
+- Proposed oncologist selection or a recommendation request; contact status for every selected collaborator. Additional staff do not replace the oncologist requirement.
+- Separate applicant and PI details, funding and conflict disclosures.
+- All six original supporting-document categories. Participant consent is required conditionally.
+- File extension and size checks, local IndexedDB attachments, local sample completion, summaries and printable records.
+- Demo review dashboard, status filters, applicant-facing feedback, internal notes, review history and revision drafts.
+- No external JavaScript, fonts or images; no build-time dependencies or network APIs.
+
+## Data boundaries
+
+All entered data is stored in this browser profile. Drafts, sample records and review history use localStorage; attachments use IndexedDB. There is no authentication or account isolation. Clearing browser data removes the preview records. No email is sent, no AI service is called, no data is submitted to MLCC, and no institutional approvals are issued. The staff dashboard is explicitly a demo and must never be connected to real records without server-side access control.
+
+Stored files can be downloaded for review. Format and size checks do not establish authenticity, validate certificate completion, verify ethics approval, or scan for malware. Review decisions in the demo are not authoritative. Proposed collaborators have not automatically agreed to participate.
+
+## Local run and checks
+
+Requires Node.js 22 or newer. No package installation is necessary.
+
+```sh
+node --test core.test.mjs
+node --check app.js
+node server.mjs
+```
+
+Open http://127.0.0.1:3000. The static server binds to loopback only.
+
+## GitHub and Vercel
+
+Source folder: `Go_workspace/mlcc-research-portal` in the user's GitHub account. This folder is independently deployable.
+
+Vercel settings:
+
+- Root directory: `mlcc-research-portal`
+- Framework: Other / static
+- Build command: none
+- Install command: none
+- Output directory: `.`
+
+The preview uses dependency-free HTML, CSS and native ES modules to make design and workflow review independent of backend credentials. A Next.js server application can preserve the design and business rules when production integrations are implemented.
+
+## Before accepting real applications
+
+1. Confirm approved branding, collaborator names and biographies, document rules, institutional decision authority and retention policy.
+2. Add Google OAuth and an email alternative, authenticated sessions, server-enforced role and per-application permissions, and institutional staff account management.
+3. Move records to a managed PostgreSQL database with migrations, backups and application-level audit history.
+4. Replace browser-only files with private object storage, short-lived authorised access links, file signature validation, upload quarantine and malware scanning. Do not store file bodies in GitHub, application logs or public buckets.
+5. Connect transactional email with delivery/error tracking. Preserve separate internal notes and applicant-facing correspondence.
+6. Implement asynchronous Document AI screening and deterministic field comparisons. Retain original files, extracted evidence, model/rule version, confidence and human overrides with reasons. A failed AI service should queue a retry, not lose the submission.
+7. Validate against representative CITI and equivalent certificates, LUTH HREC/NHREC approvals, wrong documents, mismatched names, amendments, expired approvals and poor scans. Screening is not authenticity verification.
+8. Confirm approved processing regions, data handling agreements and institutional privacy requirements before sending documents to any third party.
+9. Test cross-account isolation, reviewer access, status transitions, duplicate submission protection, recovery, concurrent review, notification retries and accessibility before a controlled pilot.
+10. Separate draft completion, document screening, collaborator confirmation, institutional approval and research/data access authorisation in the production workflow.
+
+## Sources for the starting requirements
+
+- Original form: https://docs.google.com/forms/d/e/1FAIpQLSf-raUxtiktNISh5EnQ-rg-DYyqtvio-dFeYjPSGV8B91T6WA/viewform
+- Centre: https://medserve.ng/medserve-luth-cancer-centre-mlcc/
+- Clinical directory: https://nlcc.ng/our-team/
+- Document AI: https://docs.cloud.google.com/document-ai/docs/custom-classifier
+- Vercel GitHub integration: https://vercel.com/docs/git/vercel-for-github
+
+Contact displayed in the original form: research@medserve.ng.
+
+## Implementation notes
+
+`core.mjs` contains reusable validation and directory data. `app.js` contains rendering, local storage and event handling. `styles.css` contains responsive design and print rules. `vercel.json` sets a restrictive same-origin content security policy and baseline response headers. `core.test.mjs` covers the important conditional rules. The monogram is a preview graphic, not a claim to reproduce the approved institutional logo.
