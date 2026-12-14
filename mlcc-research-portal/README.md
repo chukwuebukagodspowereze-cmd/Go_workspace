@@ -1,20 +1,20 @@
 # MLCC Research Collaboration Portal
 
-Version 0.1, interactive review preview for the Research Department of MedServe–LUTH Cancer Centre.
+Version 0.2, interactive review preview for the Research Department of MedServe–LUTH Cancer Centre.
 
 ## Review scope
 
 This first release demonstrates the complete applicant and staff review experience. It is **not a production research submission service**. Use fictitious details and sample attachments only.
 
 - Responsive public landing page, collaborator directory and application guidance.
-- Ten consultant entries derived from the existing Google Form. Qualifications, detailed biographies, interests and photographs await consultant verification. No degrees or specialist interests are invented.
+- Ten consultant profiles with downloaded official MLCC photographs, documented qualifications, source-linked short biographies, sliding cards and hover/focus portfolios. See PROFILE_SOURCES.md.
 - Six-step form, conditional fields, draft saving, repeatable investigators and additional MLCC staff.
 - Proposed oncologist selection or a recommendation request; contact status for every selected collaborator. Additional staff do not replace the oncologist requirement.
 - Separate applicant and PI details, funding and conflict disclosures.
 - All six original supporting-document categories. Participant consent is required conditionally.
 - File extension and size checks, local IndexedDB attachments, local sample completion, summaries and printable records.
 - Demo review dashboard, status filters, applicant-facing feedback, internal notes, review history and revision drafts.
-- No external JavaScript, fonts or images; no build-time dependencies or network APIs.
+- No external runtime JavaScript, fonts or image requests; official logo and portraits are hosted with the app. No build-time dependencies or network APIs.
 
 ## Data boundaries
 
@@ -73,4 +73,5 @@ Contact displayed in the original form: research@medserve.ng.
 
 ## Implementation notes
 
-`core.mjs` contains reusable validation and directory data. `app.js` contains rendering, local storage and event handling. `styles.css` contains responsive design and print rules. `vercel.json` sets a restrictive same-origin content security policy and baseline response headers. `core.test.mjs` covers the important conditional rules. The monogram is a preview graphic, not a claim to reproduce the approved institutional logo.
+`core.mjs` contains reusable validation and directory data. `app.js` contains rendering, local storage and event handling. `styles.css` contains responsive design and print rules. `vercel.json` sets a restrictive same-origin content security policy and baseline response headers. `core.test.mjs` covers the important conditional rules. The header and footer use the original official logo downloaded from the centre website. Hover portfolios support keyboard focus, Escape dismissal and full-profile access by tap. Carousels support swipe and arrow controls.
+

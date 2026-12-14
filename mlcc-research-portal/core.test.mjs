@@ -1,8 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {newDraft,errorsForStep,allErrors,checkFile,escapeHTML,CONSULTANTS,DOCUMENTS} from './core.mjs';
 function complete(){const d=newDraft();d.fields={...d.fields,name:'Sample Person',email:'sample@example.org',phone:'+234000000000',qualifications:'Sample MPH',designation:'Researcher',institution:'Example University',title:'Sample study',purpose:'Funded research',summary:'A sample study overview',objectives:'Describe sample outcomes',design:'Retrospective cohort',area:'Breast cancer',resources:'Data access',startDate:'2027-03-01',endDate:'2027-09-01',funding:'Self-funded / unfunded',conflicts:'None',ethicsBody:'LUTH HREC',ethicsRef:'SAMPLE-001',ethicsDate:'2026-12-01'};d.suggest=true;for(const doc of DOCUMENTS.filter(x=>x.required))d.documents[doc.id]={name:doc.id+'.pdf',size:100,key:doc.id};return d;}
 test('directory contains ten unique oncologists',()=>{assert.equal(CONSULTANTS.length,10);assert.equal(new Set(CONSULTANTS.map(c=>c.id)).size,10);});
+test('all profile photographs and the official logo are valid local image files',()=>{for(const photo of [...CONSULTANTS.map(c=>c.photo),'assets/medserve-logo.png']){const bytes=readFileSync(new URL(photo,import.meta.url));assert.ok(bytes.length>1000,photo);assert.ok(bytes.subarray(0,3).equals(Buffer.from([255,216,255]))||bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),photo);}});
+test('profiles retain HTTPS primary source links without tracking parameters',()=>{for(const c of CONSULTANTS){for(const link of [c.source,c.credentialsSource,c.portfolioSource].filter(Boolean)){const url=new URL(link);assert.equal(url.protocol,'https:');assert.equal(url.search,'');assert.ok(['nlcc.ng','journals.sagepub.com','ascopubs.org','www.advancesradonc.org','amportal.astro.org'].includes(url.hostname));}}});
 test('empty applicant cannot progress',()=>assert.ok(errorsForStep(newDraft(),0).length>=6));
 test('complete sample application passes all requirements',()=>assert.deepEqual(allErrors(complete()),[]));
 test('invalid email fails',()=>{const d=complete();d.fields.email='wrong';assert.ok(errorsForStep(d,0).some(x=>x.includes('valid email')));});
