@@ -1,5 +1,47 @@
 # MLCC Research Collaboration Portal
 
+## Sign-in sprint
+
+The account build has a shared sign-in page and three role-based workspaces. The Applicant workspace
+supports an account-backed draft and submitted application tracking. The Consultant workspace
+contains collaboration requests and assigned reviews. The Research Office workspace gives all
+five office roles access to received applications and documents. The Director of Research and
+Research Coordinator can assign consultants and approve applications. The Portal Manager
+manages staff access. One authorised email can have several roles.
+
+### Activate on Vercel
+
+1. Connect a Supabase project to this Vercel project for Auth, Postgres and private Storage.
+   Apply [the portal migration](database/001_portal.sql) using the Supabase SQL editor or CLI.
+2. Configure the Auth site URL and allowed redirects for the deployed portal. Enable email sign-up
+   and confirmation. Connect the approved SMTP sender and turn off link tracking for verification
+   messages. The templates should send users to a page that asks for confirmation before consuming
+   the token.
+   - Confirm sign-up and Magic Link URL: `{{ .SiteURL }}/#verify-email?token_hash={{ .TokenHash }}&type=email`
+   - Reset Password URL: `{{ .SiteURL }}/#verify-email?token_hash={{ .TokenHash }}&type=recovery`
+3. In Vercel, set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`,
+   `MLCC_PORTAL_ORIGIN` (the exact portal origin) and a random `MLCC_AUTH_SECRET` of at least
+   32 bytes. Keep the service key and signing secret server-side. Configure the initial staff
+   as a sensitive `MLCC_STAFF_ROSTER` JSON array with `email`, `role`, `name`,
+   `greeting`, and `consultant_id` for a consultant. The role keys are defined in
+   [portal-roles.mjs](portal-roles.mjs). Bootstrap inserts missing memberships and preserves later
+   access changes. Keep approved work email addresses and credentials out of Git.
+4. To enable Applicant sign-in with Google, configure the Google provider in Supabase and set
+   `MLCC_GOOGLE_SIGN_IN=true`. Google connects to the Applicant workspace.
+5. Use `MLCC_ACCOUNTS_ENABLED=true` once the migration, email templates and credentials are ready.
+   Verify delivery to an approved pilot address and test password setup, role selection, draft
+   resume and an attachment upload with fictitious study data before accepting applications.
+
+Run the local checks with `node --test core.test.mjs portal.test.mjs`. The API tests use a
+test provider to exercise the permission boundaries without sending email or creating user accounts
+in a hosted service. `node build.mjs` copies public assets to `dist`. The `api/portal.mjs` handler
+and the database migration are outside the static directory. `node server.mjs` runs the app locally.
+
+The account build fails closed while the provider is unconfigured. The browser-only sample workflow
+is available via `/?demo=1#apply`.
+
+## Review preview
+
 Version 0.2, interactive review preview for the Research Department of MedServe–LUTH Cancer Centre.
 
 ## Review scope
