@@ -1,6 +1,6 @@
 # Consultant profiles and official assets
 
-Checked 14 December 2026. Short biographies are editorial summaries of the official centre pages below. Areas shown represent documented clinical interests or published work, not a guarantee of availability. Qualifications shown are a documented subset, not a claim to list every credential held.
+Checked 14 December 2026. The centre pages below informed the directory biographies. Dr. Adewumi Alabi’s updated clinical portfolio is based on the description provided for the portal. Areas shown represent documented clinical interests or published work, not a guarantee of availability. Qualifications shown are a documented subset, not a claim to list every credential held.
 
 ## Branding
 

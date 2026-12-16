@@ -7,7 +7,7 @@ Version 0.2, interactive review preview for the Research Department of MedServeâ
 This first release demonstrates the complete applicant and staff review experience. It is **not a production research submission service**. Use fictitious details and sample attachments only.
 
 - Responsive public landing page, collaborator directory and application guidance.
-- Ten consultant profiles with downloaded official MLCC photographs, documented qualifications, source-linked short biographies, sliding cards and hover/focus portfolios. See PROFILE_SOURCES.md.
+- Ten consultant profiles with downloaded official MLCC photographs, documented qualifications, short biographies, sliding cards and hover/focus portfolios. See PROFILE_SOURCES.md.
 - Six-step form, conditional fields, draft saving, repeatable investigators and additional MLCC staff.
 - Proposed oncologist selection or a recommendation request; contact status for every selected collaborator. Additional staff do not replace the oncologist requirement.
 - Separate applicant and PI details, funding and conflict disclosures.
