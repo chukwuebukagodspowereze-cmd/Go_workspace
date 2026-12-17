@@ -405,7 +405,9 @@ export async function spreadsheetFeed(request, response) {
       const lastUpdate = Date.parse(screening?.checkedAt) > Date.parse(row.updated_at) ? screening.checkedAt : row.updated_at;
       const team = (row.team || []).map(person => person.name?.trim()).filter(Boolean).join('; ');
       return [
-        row.reference, row.submitted_at, fields.name, fields.institution, fields.title, team,
+        row.reference, row.submitted_at, fields.name, fields.institution, fields.qualifications,
+        fields.title, fields.design, fields.resources, fields.startDate, fields.endDate,
+        fields.funding, team,
         (row.requested || []).map(consultantName).filter(Boolean).join(', '), consultantName(row.assigned_consultant),
         fields.ethicsBody, screening ? (screening.needsReview ? 'Needs staff review' : 'Issuer matched') : '',
         row.status, row.approved_at, lastUpdate,

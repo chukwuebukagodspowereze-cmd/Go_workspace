@@ -1,6 +1,8 @@
 const PORTAL_FEED = 'https://mlcc-research-portal.vercel.app/api/spreadsheet';
 const REPORT_HEADERS = [
-  'Application ID', 'Submitted at', 'Applicant name', 'Institution', 'Study title', 'Co-investigators and co-authors',
+  'Application ID', 'Submitted at', 'Applicant name', 'Institution', 'Qualifications', 'Study title',
+  'Study design', 'Support requested from MLCC', 'Proposed start date', 'Proposed end date',
+  'Funding status', 'Co-investigators and co-authors',
   'Requested consultants', 'Assigned consultant', 'Ethics committee', 'Ethics screening',
   'Application status', 'Approved at', 'Last updated at',
 ];
