@@ -8,7 +8,7 @@ const token = 'test-fixture-only-never-use-in-production-64-characters';
 const reference = 'MLCC-2026-0123456789ABCDEF';
 const created = '2026-12-17T09:00:00.000Z';
 const expected = [
-  reference, created, 'Sample Applicant', 'Sample University', '=1+1',
+  reference, created, 'Sample Applicant', 'Sample University', '=1+1', 'Sample Co-author; Sample Co-investigator',
   'Dr. Adewumi Alabi', '', 'LUTH HREC', 'Needs staff review', 'Submitted', '', created,
 ];
 
@@ -36,6 +36,8 @@ test('the report feed requires its dedicated token and returns only submitted re
   const fixture = {
     id: '20000000-0000-4000-8000-000000000001', reference,
     fields: { name: 'Sample Applicant', institution: 'Sample University', title: '=1+1', ethicsBody: 'LUTH HREC', email: 'private@example.test' },
+    team: [{ name: 'Sample Co-author', institution: 'Sample College', email: 'private-team@example.test' },
+      { name: ' Sample Co-investigator ' }, { name: '' }],
     requested: ['alabi'], status: 'Submitted', submitted_at: created, updated_at: created,
     ethics: { path: 'private/document', type: 'application/pdf' },
     ethics_screening: { path: 'private/document', status: 'manual', excerpt: 'private OCR content' },
@@ -51,6 +53,9 @@ test('the report feed requires its dedicated token and returns only submitted re
   assert.equal((await request('Bearer ' + token, '?after=invalid')).status, 400);
   assert.equal(provider.mock.callCount(), 0);
   assert.deepEqual(await request('Bearer ' + token), { status: 200, body: { rows: [expected], after: null } });
+  fixture.team = [];
+  const solo = await request('Bearer ' + token);
+  assert.equal(solo.body.rows[0][5], '');
   delete process.env.MLCC_SHEETS_SYNC_TOKEN;
   assert.equal((await request('Bearer ' + token)).status, 404);
 });
@@ -92,10 +97,10 @@ test('the sync appends once, updates a referred application, and writes applican
   assert.equal(trigger, true);
   assert.equal(context.syncPortalApplications().updated, 0);
   const approved = [...expected];
-  approved[9] = 'Approved';
+  approved[10] = 'Approved';
   incoming = [approved];
   assert.equal(context.syncPortalApplications().updated, 1);
   assert.equal(sheetRows.length, 2);
   assert.equal(sheetRows[1][4], '=1+1');
-  assert.equal(sheetRows[1][9], 'Approved');
+  assert.equal(sheetRows[1][10], 'Approved');
 });

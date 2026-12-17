@@ -391,7 +391,7 @@ export async function spreadsheetFeed(request, response) {
     if (cursor !== null && !UUID.test(cursor)) return send(400, { error: 'Invalid page cursor.' });
     const perPage = 200;
     const filters = {
-      select: 'id,reference,status,submitted_at,updated_at,approved_at,assigned_consultant,fields:form->fields,requested:form->collaborators,ethics:documents->ethics,ethics_screening',
+      select: 'id,reference,status,submitted_at,updated_at,approved_at,assigned_consultant,fields:form->fields,team:form->team,requested:form->collaborators,ethics:documents->ethics,ethics_screening',
       status: 'neq.Draft', submitted_at: 'not.is.null', reference: 'not.is.null',
       order: 'id.asc', limit: String(perPage + 1),
     };
@@ -403,8 +403,9 @@ export async function spreadsheetFeed(request, response) {
       const fields = row.fields || {};
       const screening = row.ethics?.path && screeningDetails({ ...row, form: { fields } }, row.ethics, 'office');
       const lastUpdate = Date.parse(screening?.checkedAt) > Date.parse(row.updated_at) ? screening.checkedAt : row.updated_at;
+      const team = (row.team || []).map(person => person.name?.trim()).filter(Boolean).join('; ');
       return [
-        row.reference, row.submitted_at, fields.name, fields.institution, fields.title,
+        row.reference, row.submitted_at, fields.name, fields.institution, fields.title, team,
         (row.requested || []).map(consultantName).filter(Boolean).join(', '), consultantName(row.assigned_consultant),
         fields.ethicsBody, screening ? (screening.needsReview ? 'Needs staff review' : 'Issuer matched') : '',
         row.status, row.approved_at, lastUpdate,
