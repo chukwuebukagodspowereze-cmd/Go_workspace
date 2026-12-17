@@ -59,6 +59,8 @@ test('the report feed requires its dedicated token and returns only submitted re
   assert.equal((await request('Bearer ' + token, '?after=invalid')).status, 400);
   assert.equal(provider.mock.callCount(), 0);
   assert.deepEqual(await request('Bearer ' + token), { status: 200, body: { rows: [expected], after: null } });
+  const withEmail = [...expected.slice(0, 3), fixture.fields.email, ...expected.slice(3)];
+  assert.deepEqual(await request('Bearer ' + token, '?schema=2'), { status: 200, body: { rows: [withEmail], after: null } });
   fixture.team = [];
   const solo = await request('Bearer ' + token);
   assert.equal(solo.body.rows[0][11], '');
@@ -69,12 +71,14 @@ test('the report feed requires its dedicated token and returns only submitted re
 test('the sync appends once, updates a referred application, and writes applicant values as text', () => {
   const sheetRows = [];
   let incoming = [expected];
+  let width = expected.length;
   let trigger = false;
   const sheet = {
     getName: () => 'Portal Applications', getMaxRows: () => 1000, getLastRow: () => sheetRows.length,
-    getRange(row, col, count) {
+    getMaxColumns: () => width,
+    getRange(row, col, count, columns) {
       return {
-        getValues: () => sheetRows.slice(row - 1, row - 1 + count),
+        getValues: () => sheetRows.slice(row - 1, row - 1 + count).map(values => values.slice(col - 1, col - 1 + columns)),
         setRichTextValues(values) {
           values.forEach((columns, index) => { sheetRows[row - 1 + index] = Array.from(columns); });
         },
@@ -89,16 +93,17 @@ test('the sync appends once, updates a referred application, and writes applican
       flush() {},
       newRichTextValue: () => ({ setText: value => ({ build: () => value }) }),
     },
-    UrlFetchApp: { fetch: () => ({
-      getResponseCode: () => 200, getContentText: () => JSON.stringify({ rows: incoming, after: null }),
-    }) },
+    UrlFetchApp: { fetch: url => {
+      assert.equal(new URL(url).searchParams.get('schema'), width === expected.length ? '1' : '2');
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ rows: incoming, after: null }) };
+    } },
     ScriptApp: {
       getProjectTriggers: () => trigger ? [{ getHandlerFunction: () => 'syncPortalApplications' }] : [],
       newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create() { trigger = true; } }) }) }),
     },
   });
   runInContext(readFileSync(new URL('./integrations/sheets-sync.gs', import.meta.url), 'utf8'), context);
-  sheetRows.push(runInContext('REPORT_HEADERS', context));
+  sheetRows.push(runInContext("REPORT_HEADERS.filter(header => header !== 'Applicant email')", context));
   assert.equal(context.startPortalApplicationsSync().updated, 1);
   assert.equal(trigger, true);
   assert.equal(context.syncPortalApplications().updated, 0);
@@ -109,4 +114,13 @@ test('the sync appends once, updates a referred application, and writes applican
   assert.equal(sheetRows.length, 2);
   assert.equal(sheetRows[1][5], '=1+1');
   assert.equal(sheetRows[1][16], 'Approved');
+
+  width++;
+  sheetRows[0].splice(3, 0, 'Applicant email');
+  sheetRows[1].splice(3, 0, '');
+  incoming = [[...approved.slice(0, 3), 'tester@example.test', ...approved.slice(3)]];
+  assert.equal(context.syncPortalApplications().updated, 1);
+  assert.equal(sheetRows[1][3], 'tester@example.test');
+  assert.equal(sheetRows[1][17], 'Approved');
+  assert.equal(sheetRows.length, 2);
 });

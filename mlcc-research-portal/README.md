@@ -5,7 +5,8 @@
 The standalone script in [sheets-sync.gs](integrations/sheets-sync.gs) polls the portal every
 five minutes and updates submitted applications by portal reference. Applicants can submit
 when the sync is unavailable. The workbook receives only the reporting columns in the script.
-Drafts, contact details, internal notes, document links and uploaded files stay in the portal.
+The report includes the applicant's email. Drafts, telephone numbers, internal notes, document
+links and uploaded files stay in the portal.
 
 1. Use a standalone Google Apps Script project owned by an authorised Research Office account
    that has edit access to the approved workbook. Add the code from `integrations/sheets-sync.gs`.

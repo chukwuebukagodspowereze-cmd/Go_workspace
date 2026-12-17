@@ -1,6 +1,6 @@
 const PORTAL_FEED = 'https://mlcc-research-portal.vercel.app/api/spreadsheet';
 const REPORT_HEADERS = [
-  'Application ID', 'Submitted at', 'Applicant name', 'Institution', 'Qualifications', 'Study title',
+  'Application ID', 'Submitted at', 'Applicant name', 'Applicant email', 'Institution', 'Qualifications', 'Study title',
   'Study design', 'Support requested from MLCC', 'Proposed start date', 'Proposed end date',
   'Funding status', 'Co-investigators and co-authors',
   'Requested consultants', 'Assigned consultant', 'Ethics committee', 'Ethics screening',
@@ -19,13 +19,21 @@ function syncPortalApplications() {
     if (!token || !workbookId || !tabId) throw new Error('The portal sync settings are incomplete.');
     const workbook = SpreadsheetApp.openById(workbookId);
     const sheet = workbook.getSheetById(Number(tabId));
-    const columnCount = REPORT_HEADERS.length;
-    if (!sheet || sheet.getName() !== 'Portal Applications' ||
-        sheet.getRange(1, 1, 1, columnCount).getValues()[0].some((value, index) => value !== REPORT_HEADERS[index])) {
+    if (!sheet || sheet.getName() !== 'Portal Applications') {
+      throw new Error('The Portal Applications tab could not be found.');
+    }
+    const headers = sheet.getRange(1, 1, 1, Math.min(sheet.getMaxColumns(), REPORT_HEADERS.length)).getValues()[0];
+    const includeApplicantEmail = headers[3] === 'Applicant email';
+    const expectedHeaders = includeApplicantEmail ? REPORT_HEADERS : REPORT_HEADERS.filter(header => header !== 'Applicant email');
+    const columnCount = expectedHeaders.length;
+    if (expectedHeaders.some((value, index) => value !== headers[index])) {
       throw new Error('The Portal Applications tab or its headers have changed.');
     }
 
-    const downloaded = readPortalApplications(token);
+    const downloaded = readPortalApplications(token, columnCount, includeApplicantEmail);
+    if (sheet.getRange(1, 4, 1, 1).getValues()[0][0] !== headers[3]) {
+      throw new Error('The report layout changed while the sync was running. The next run will use the new layout.');
+    }
     const lastRow = sheet.getLastRow();
     const existing = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, columnCount).getValues() : [];
     const indexByReference = new Map();
@@ -65,12 +73,13 @@ function syncPortalApplications() {
   }
 }
 
-function readPortalApplications(token) {
+function readPortalApplications(token, columnCount, includeApplicantEmail) {
   const rows = [];
   const references = new Set();
   let cursor = null;
   do {
-    const url = PORTAL_FEED + (cursor ? '?after=' + encodeURIComponent(cursor) : '');
+    const url = PORTAL_FEED + (includeApplicantEmail ? '?schema=2' : '?schema=1') +
+      (cursor ? '&after=' + encodeURIComponent(cursor) : '');
     const response = UrlFetchApp.fetch(url, {
       headers: { Authorization: 'Bearer ' + token },
       followRedirects: false,
@@ -84,7 +93,7 @@ function readPortalApplications(token) {
       throw new Error('The portal returned an invalid page of applications.');
     }
     for (const row of page.rows) {
-      if (!Array.isArray(row) || row.length !== REPORT_HEADERS.length ||
+      if (!Array.isArray(row) || row.length !== columnCount ||
           row.some(value => typeof value !== 'string') || !APPLICATION_REFERENCE.test(row[0]) || references.has(row[0])) {
         throw new Error('The portal returned an invalid or duplicate application.');
       }

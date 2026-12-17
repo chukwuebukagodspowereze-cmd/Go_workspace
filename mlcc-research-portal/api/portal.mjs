@@ -387,7 +387,9 @@ export async function spreadsheetFeed(request, response) {
   try {
     const config = configuration();
     if (!config) return send(503, { error: 'Feed is temporarily unavailable.' });
-    const cursor = new URL(request.url, config.origin).searchParams.get('after');
+    const params = new URL(request.url, config.origin).searchParams;
+    const cursor = params.get('after');
+    const includeApplicantEmail = params.get('schema') === '2';
     if (cursor !== null && !UUID.test(cursor)) return send(400, { error: 'Invalid page cursor.' });
     const perPage = 200;
     const filters = {
@@ -405,7 +407,8 @@ export async function spreadsheetFeed(request, response) {
       const lastUpdate = Date.parse(screening?.checkedAt) > Date.parse(row.updated_at) ? screening.checkedAt : row.updated_at;
       const team = (row.team || []).map(person => person.name?.trim()).filter(Boolean).join('; ');
       return [
-        row.reference, row.submitted_at, fields.name, fields.institution, fields.qualifications,
+        row.reference, row.submitted_at, fields.name, ...(includeApplicantEmail ? [fields.email] : []),
+        fields.institution, fields.qualifications,
         fields.title, fields.design, fields.resources, fields.startDate, fields.endDate,
         fields.funding, team,
         (row.requested || []).map(consultantName).filter(Boolean).join(', '), consultantName(row.assigned_consultant),
