@@ -5,8 +5,8 @@ import {newDraft,errorsForStep,allErrors,checkFile,escapeHTML,CONSULTANTS,DOCUME
 function complete(){const d=newDraft();d.fields={...d.fields,name:'Sample Person',email:'sample@example.org',phone:'+234000000000',qualifications:'Sample MPH',designation:'Researcher',institution:'Example University',title:'Sample study',purpose:'Funded research',summary:'A sample study overview',objectives:'Describe sample outcomes',design:'Retrospective cohort',area:'Breast cancer',resources:'Data access',startDate:'2027-03-01',endDate:'2027-09-01',funding:'Self-funded / unfunded',conflicts:'None',ethicsBody:'LUTH HREC',ethicsRef:'SAMPLE-001',ethicsDate:'2026-12-01'};d.suggest=true;for(const doc of DOCUMENTS.filter(x=>x.required))d.documents[doc.id]={name:doc.id+'.pdf',size:100,key:doc.id};return d;}
 test('directory contains ten unique oncologists',()=>{assert.equal(CONSULTANTS.length,10);assert.equal(new Set(CONSULTANTS.map(c=>c.id)).size,10);});
 test('all profile photographs and the official logo are valid local image files',()=>{for(const photo of [...CONSULTANTS.map(c=>c.photo),'assets/medserve-logo.png']){const bytes=readFileSync(new URL(photo,import.meta.url));assert.ok(bytes.length>1000,photo);assert.ok(bytes.subarray(0,3).equals(Buffer.from([255,216,255]))||bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),photo);}});
-test('consultant directory opens with Sowunmi and Alabi, with source links kept outside the public records', () => {
-  assert.deepEqual(CONSULTANTS.slice(0, 2).map(consultant => consultant.id), ['sowunmi', 'alabi']);
+test('consultant directory opens with Sowunmi, Joseph and Alabi, with source links kept outside the public records', () => {
+  assert.deepEqual(CONSULTANTS.slice(0, 3).map(consultant => consultant.id), ['sowunmi', 'joseph', 'alabi']);
   for (const consultant of CONSULTANTS) {
     assert.ok(!('source' in consultant || 'credentialsSource' in consultant || 'portfolioSource' in consultant));
   }
