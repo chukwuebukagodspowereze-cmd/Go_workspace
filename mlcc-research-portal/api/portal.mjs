@@ -370,6 +370,53 @@ async function listApplications(config, current) {
   }
 }
 
+export async function spreadsheetFeed(request, response) {
+  response.setHeader('Cache-Control', 'private, no-store');
+  response.setHeader('Content-Type', 'application/json; charset=utf-8');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  const send = (status, body) => { response.statusCode = status; response.end(JSON.stringify(body)); };
+  if (request.method !== 'GET') return send(405, { error: 'Method not allowed.' });
+  const token = process.env.MLCC_SHEETS_SYNC_TOKEN;
+  const received = request.headers.authorization;
+  const hash = value => createHash('sha256').update(value).digest();
+  if (!token || token.length < 43) return send(404, { error: 'Feed is unavailable.' });
+  if (typeof received !== 'string' || received.length > 128 ||
+      !timingSafeEqual(hash(received), hash('Bearer ' + token))) {
+    return send(401, { error: 'Feed access denied.' });
+  }
+  try {
+    const config = configuration();
+    if (!config) return send(503, { error: 'Feed is temporarily unavailable.' });
+    const cursor = new URL(request.url, config.origin).searchParams.get('after');
+    if (cursor !== null && !UUID.test(cursor)) return send(400, { error: 'Invalid page cursor.' });
+    const perPage = 200;
+    const filters = {
+      select: 'id,reference,status,submitted_at,updated_at,approved_at,assigned_consultant,fields:form->fields,requested:form->collaborators,ethics:documents->ethics,ethics_screening',
+      status: 'neq.Draft', submitted_at: 'not.is.null', reference: 'not.is.null',
+      order: 'id.asc', limit: String(perPage + 1),
+    };
+    if (cursor) filters.id = 'gt.' + cursor;
+    const applications = await database(config, 'mlcc_applications', {}, filters);
+    if (!Array.isArray(applications)) return send(503, { error: 'Feed is temporarily unavailable.' });
+    const consultantName = id => CONSULTANTS.find(person => person.id === id)?.name || '';
+    const rows = applications.slice(0, perPage).map(row => {
+      const fields = row.fields || {};
+      const screening = row.ethics?.path && screeningDetails({ ...row, form: { fields } }, row.ethics, 'office');
+      const lastUpdate = Date.parse(screening?.checkedAt) > Date.parse(row.updated_at) ? screening.checkedAt : row.updated_at;
+      return [
+        row.reference, row.submitted_at, fields.name, fields.institution, fields.title,
+        (row.requested || []).map(consultantName).filter(Boolean).join(', '), consultantName(row.assigned_consultant),
+        fields.ethicsBody, screening ? (screening.needsReview ? 'Needs staff review' : 'Issuer matched') : '',
+        row.status, row.approved_at, lastUpdate,
+      ].map(value => value ?? '');
+    });
+    return send(200, { rows, after: applications.length > perPage ? applications[perPage - 1].id : null });
+  } catch (error) {
+    console.error('MLCC spreadsheet feed failed', error.name);
+    return send(503, { error: 'Feed is temporarily unavailable.' });
+  }
+}
+
 async function updateApplication(config, row, version, values) {
   if (!Number.isInteger(version) || version !== row.version) {
     throw new PortalError(409, 'This application was changed in another session. Reload before making further changes.');

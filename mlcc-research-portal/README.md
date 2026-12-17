@@ -1,5 +1,21 @@
 # MLCC Research Collaboration Portal
 
+## Google Sheets reporting
+
+The standalone script in [sheets-sync.gs](integrations/sheets-sync.gs) polls the portal every
+five minutes and updates submitted applications by portal reference. Applicants can submit
+when the sync is unavailable. The workbook receives only the reporting columns in the script.
+Drafts, contact details, internal notes, document links and uploaded files stay in the portal.
+
+1. Use a standalone Google Apps Script project owned by an authorised Research Office account
+   that has edit access to the approved workbook. Add the code from `integrations/sheets-sync.gs`.
+2. Set a random, base64url-encoded token of at least 32 bytes as the sensitive production Vercel
+   variable `MLCC_SHEETS_SYNC_TOKEN` and deploy. Use the same value in the script's properties.
+3. In the script properties also set `MLCC_SHEETS_WORKBOOK_ID` and `MLCC_SHEETS_TAB_ID` to
+   the approved workbook and its Portal Applications tab. Keep the script project private.
+4. Run `startPortalApplicationsSync` from the authorised account and review Google's
+   permission prompt. Watch the first run complete before leaving the recurring trigger on.
+
 ## Sign-in sprint
 
 ### Ethics letter screening

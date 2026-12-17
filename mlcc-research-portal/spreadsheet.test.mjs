@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { createContext, runInContext } from 'node:vm';
+import spreadsheet from './api/spreadsheet.mjs';
+
+const token = 'test-fixture-only-never-use-in-production-64-characters';
+const reference = 'MLCC-2026-0123456789ABCDEF';
+const created = '2026-12-17T09:00:00.000Z';
+const expected = [
+  reference, created, 'Sample Applicant', 'Sample University', '=1+1',
+  'Dr. Adewumi Alabi', '', 'LUTH HREC', 'Needs staff review', 'Submitted', '', created,
+];
+
+function request(authorization, query = '') {
+  return new Promise(resolve => spreadsheet({
+    method: 'GET', url: '/api/spreadsheet' + query, headers: { authorization },
+  }, {
+    setHeader() {},
+    end(body) { resolve({ status: this.statusCode, body: JSON.parse(body) }); },
+  }));
+}
+
+test('the report feed requires its dedicated token and returns only submitted report fields', async t => {
+  const env = {
+    MLCC_ACCOUNTS_ENABLED: 'true', MLCC_AUTH_SECRET: 'test-fixture-auth-secret-with-minimum-length',
+    SUPABASE_URL: 'https://provider.test', SUPABASE_PUBLISHABLE_KEY: 'test-publishable',
+    SUPABASE_SECRET_KEY: 'test-private', MLCC_SHEETS_SYNC_TOKEN: token,
+  };
+  const original = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  t.after(() => Object.entries(original).forEach(([key, value]) => {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }));
+  const fixture = {
+    id: '20000000-0000-4000-8000-000000000001', reference,
+    fields: { name: 'Sample Applicant', institution: 'Sample University', title: '=1+1', ethicsBody: 'LUTH HREC', email: 'private@example.test' },
+    requested: ['alabi'], status: 'Submitted', submitted_at: created, updated_at: created,
+    ethics: { path: 'private/document', type: 'application/pdf' },
+    ethics_screening: { path: 'private/document', status: 'manual', excerpt: 'private OCR content' },
+  };
+  const provider = t.mock.method(globalThis, 'fetch', async url => {
+    const query = new URL(url).searchParams;
+    assert.equal(query.get('status'), 'neq.Draft');
+    assert.equal(query.get('submitted_at'), 'not.is.null');
+    return Response.json([fixture]);
+  });
+  assert.equal((await request()).status, 401);
+  assert.equal((await request('Bearer incorrect')).status, 401);
+  assert.equal((await request('Bearer ' + token, '?after=invalid')).status, 400);
+  assert.equal(provider.mock.callCount(), 0);
+  assert.deepEqual(await request('Bearer ' + token), { status: 200, body: { rows: [expected], after: null } });
+  delete process.env.MLCC_SHEETS_SYNC_TOKEN;
+  assert.equal((await request('Bearer ' + token)).status, 404);
+});
+
+test('the sync appends once, updates a referred application, and writes applicant values as text', () => {
+  const sheetRows = [];
+  let incoming = [expected];
+  let trigger = false;
+  const sheet = {
+    getName: () => 'Portal Applications', getMaxRows: () => 1000, getLastRow: () => sheetRows.length,
+    getRange(row, col, count) {
+      return {
+        getValues: () => sheetRows.slice(row - 1, row - 1 + count),
+        setRichTextValues(values) {
+          values.forEach((columns, index) => { sheetRows[row - 1 + index] = Array.from(columns); });
+        },
+      };
+    },
+  };
+  const context = createContext({
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => '1' }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    SpreadsheetApp: {
+      openById: () => ({ getSheetById: () => sheet }),
+      flush() {},
+      newRichTextValue: () => ({ setText: value => ({ build: () => value }) }),
+    },
+    UrlFetchApp: { fetch: () => ({
+      getResponseCode: () => 200, getContentText: () => JSON.stringify({ rows: incoming, after: null }),
+    }) },
+    ScriptApp: {
+      getProjectTriggers: () => trigger ? [{ getHandlerFunction: () => 'syncPortalApplications' }] : [],
+      newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create() { trigger = true; } }) }) }),
+    },
+  });
+  runInContext(readFileSync(new URL('./integrations/sheets-sync.gs', import.meta.url), 'utf8'), context);
+  sheetRows.push(runInContext('REPORT_HEADERS', context));
+  assert.equal(context.startPortalApplicationsSync().updated, 1);
+  assert.equal(trigger, true);
+  assert.equal(context.syncPortalApplications().updated, 0);
+  const approved = [...expected];
+  approved[9] = 'Approved';
+  incoming = [approved];
+  assert.equal(context.syncPortalApplications().updated, 1);
+  assert.equal(sheetRows.length, 2);
+  assert.equal(sheetRows[1][4], '=1+1');
+  assert.equal(sheetRows[1][9], 'Approved');
+});
