@@ -2,6 +2,30 @@
 
 ## Sign-in sprint
 
+### Ethics letter screening
+
+The upload stores the original in private Supabase storage and then attempts an issuer check.
+The screen identifies LUTH HREC or NHREC Nigeria from letterhead and signer context and shows
+the detected issuer and page. A mismatch, ambiguous issuer, unreadable or unsupported document,
+or processor failure flags the ethics letter for Research Office review. Submission can proceed
+with an attached letter. The Research Office verifies the original document.
+
+1. Apply [the screening migration](database/002_ethics_screening.sql) to Supabase.
+2. In the approved Google Cloud project, enable Document AI and create an Enterprise Document OCR
+   processor in the approved processing location. Use the [OIDC connection guide](https://vercel.com/docs/oidc/gcp)
+   to trust only this Vercel project's production deployments. Grant a dedicated service account
+   Document AI API User and grant the authorised Vercel workload permission to impersonate it.
+3. Set the Vercel server variables `MLCC_DOCUMENT_AI_PROCESSOR` to the processor resource name,
+   `MLCC_DOCUMENT_AI_WIF_AUDIENCE` to the workload identity provider audience, and
+   `MLCC_DOCUMENT_AI_SERVICE_ACCOUNT` to the service account email.
+4. Start with redacted letters in a pilot. Set `MLCC_ETHICS_SCREENING_ENABLED=true` and deploy
+   once MLCC has approved sending ethics letters to the configured processor. With the setting
+   off, the portal accepts uploads and flags them for manual review.
+
+PDF, JPEG and PNG uploads can be screened. The OCR request reads up to five pages, with
+only the issuer, its evidence, and an identifiable approval reference saved. Run
+`node --test core.test.mjs portal.test.mjs ethics-screening.test.mjs` to check the screening rules.
+
 The account build has a shared sign-in page and three role-based workspaces. The Applicant workspace
 supports an account-backed draft and submitted application tracking. The Consultant workspace
 contains collaboration requests and assigned reviews. The Research Office workspace gives all

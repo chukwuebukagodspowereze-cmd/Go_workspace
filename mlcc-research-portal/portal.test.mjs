@@ -33,6 +33,8 @@ function provider(t, options = {}) {
     MLCC_ACCOUNTS_ENABLED: 'true', MLCC_AUTH_SECRET: 'local-test-signing-key-not-for-deployment',
     MLCC_PORTAL_ORIGIN: origin, SUPABASE_URL: fakeProvider, SUPABASE_PUBLISHABLE_KEY: 'fixture-publishable',
     SUPABASE_SECRET_KEY: 'fixture-private-key',
+    MLCC_ETHICS_SCREENING_ENABLED: 'false',
+    ...options.env,
   };
   const old = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
@@ -52,6 +54,20 @@ function provider(t, options = {}) {
     const path = link.pathname;
     calls.push(path);
     const input = request.body && JSON.parse(request.body);
+    if (options.ethicsPdf && path.startsWith('/storage/v1/object/upload/sign/mlcc-documents/')) {
+      return respond({ url: path.slice('/storage/v1'.length) + '?token=fixture' });
+    }
+    if (options.ethicsPdf && path.startsWith('/storage/v1/object/authenticated/mlcc-documents/')) {
+      return new Response(options.ethicsPdf, { headers: { 'Content-Length': String(options.ethicsPdf.length) } });
+    }
+    if (path === '/rest/v1/rpc/mlcc_claim_ethics_screening') return respond(true);
+    if (path === '/rest/v1/rpc/mlcc_finish_ethics_screening') {
+      draft.ethics_screening = { ...input.result_in, path: input.object_path_in, attempt: 1, checkedAt: new Date().toISOString() };
+      return respond(true);
+    }
+    if (link.host === 'sts.googleapis.com') return respond({ access_token: 'fixture-federated-token' });
+    if (link.host === 'iamcredentials.googleapis.com') return respond({ accessToken: 'fixture-processor-token' });
+    if (link.host === 'eu-documentai.googleapis.com') return respond({ error: { status: 'UNAVAILABLE' } }, 503);
     if (path === '/auth/v1/token' || path === '/auth/v1/verify') return respond(credentials);
     if (path === '/auth/v1/user') return respond(user);
     if (path === '/auth/v1/otp') return respond({});
@@ -166,6 +182,48 @@ test('consultants can read requested proposals as summaries, with document acces
   assert.equal(record.documents, undefined);
   assert.equal(record.form.fields.name, undefined);
   assert.equal((await request({ action: 'document', id: application, kind: 'proposal' })).status, 404);
+});
+
+test('ethics upload invokes automatic screening and keeps the letter when Google is unavailable', async t => {
+  const pdf = Buffer.from('%PDF-1.7 synthetic letter');
+  const { calls } = provider(t, {
+    application: submitted({ status: 'Draft' }),
+    ethicsPdf: pdf,
+    env: {
+      MLCC_ETHICS_SCREENING_ENABLED: 'true', VERCEL_OIDC_TOKEN: 'test.fixture.token',
+      MLCC_DOCUMENT_AI_PROCESSOR: 'projects/test-project/locations/eu/processors/abc123',
+      MLCC_DOCUMENT_AI_WIF_AUDIENCE: '//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/pool/providers/vercel',
+      MLCC_DOCUMENT_AI_SERVICE_ACCOUNT: 'screening@test-project.iam.gserviceaccount.com',
+    },
+  });
+  const request = client();
+  await request({ action: 'sign-in', email, role: 'applicant', password: 'fixture-test-password' });
+  const ticket = await request({ action: 'upload-link', id: application, kind: 'ethics', name: 'approval.pdf', size: pdf.length });
+  assert.equal(ticket.status, 200);
+  const upload = await request({ action: 'attach-file', id: application, version: 1, receipt: ticket.body.receipt });
+  assert.equal(upload.status, 200);
+  assert.ok(calls.includes('/v1/projects/test-project/locations/eu/processors/abc123:process'));
+  assert.deepEqual({
+    status: upload.body.application.documents.ethics.screening.status,
+    needsReview: upload.body.application.documents.ethics.screening.needsReview,
+    name: upload.body.application.documents.ethics.name,
+  }, { status: 'retryable', needsReview: true, name: 'approval.pdf' });
+});
+
+test('the Research Office sees an evidence-backed mismatch as a flag', async t => {
+  provider(t, {
+    roles: ['data_manager'],
+    application: submitted({
+      documents: { ethics: { name: 'approval.pdf', size: 100, path: 'sample/letter', type: 'application/pdf' } },
+      ethics_screening: { status: 'read', issuer: 'nhrec', path: 'sample/letter', page: 1, excerpt: 'National Health Research Ethics Committee' },
+      form: { fields: { ethicsBody: 'LUTH HREC' }, collaborators: ['alabi'] },
+    }),
+  });
+  const request = client();
+  await request({ action: 'sign-in', email, role: 'data_manager', password: 'fixture-test-password' });
+  const [record] = (await request({ action: 'workspace' })).body.applications;
+  assert.equal(record.documents.ethics.screening.needsReview, true);
+  assert.equal(record.documents.ethics.screening.excerpt, 'National Health Research Ethics Committee');
 });
 
 test('an applicant can return from another session and resume the same saved draft', async t => {

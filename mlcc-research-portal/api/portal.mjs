@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { CONSULTANTS, DOCUMENTS, allErrors, checkFile } from '../core.mjs';
 import { ROLES, portalPermissions } from '../portal-roles.mjs';
+import { documentAIConfig, screenEthicsFile, SCREENABLE_ETHICS_TYPES } from '../lib/ethics-screening.mjs';
 
 const COOKIE = '__Host-mlcc-session';
 const SESSION_LENGTH = 3600;
@@ -305,6 +306,28 @@ function applicationAccess(row, current) {
   return null;
 }
 
+function screeningDetails(row, file, access) {
+  const fileId = file.path.split('/').at(-1);
+  const recorded = row.ethics_screening?.path === file.path ? row.ethics_screening : null;
+  const enabled = Boolean(documentAIConfig());
+  const canScreen = enabled && (access === 'owner' || access === 'office');
+  if (!SCREENABLE_ETHICS_TYPES.has(file.type)) return { fileId, status: 'manual', reason: 'unsupported-format', needsReview: true };
+  if (!recorded) return {
+    fileId, status: enabled ? 'ready' : 'disabled', canScreen, needsReview: true,
+  };
+  const { status, reason, issuer, page, excerpt, reference, checkedAt, startedAt, attempt } = recorded;
+  const stale = status === 'processing' && Date.now() - Date.parse(startedAt) >= 120000;
+  const retryable = status === 'retryable' || stale;
+  if (stale && attempt >= 3) return { fileId, status: 'manual', reason: 'provider-unavailable', needsReview: true };
+  const expectedIssuer = { 'LUTH HREC': 'luth', 'NHREC Nigeria': 'nhrec' }[row.form.fields.ethicsBody];
+  return {
+    fileId, status: stale ? 'retryable' : status, reason, issuer, page, reference, checkedAt,
+    canScreen: canScreen && retryable && attempt < 3,
+    needsReview: status !== 'read' || issuer !== expectedIssuer,
+    ...(access === 'office' && excerpt ? { excerpt } : {}),
+  };
+}
+
 function safeApplication(row, current) {
   const access = applicationAccess(row, current);
   if (!access) return null;
@@ -318,7 +341,10 @@ function safeApplication(row, current) {
   if (access === 'requested') return {
     ...base, form: { fields: { title: row.form.fields.title, institution: row.form.fields.institution, summary: row.form.fields.summary } },
   };
-  const documents = Object.fromEntries(Object.entries(row.documents).map(([id, doc]) => [id, { name: doc.name, size: doc.size }]));
+  const documents = Object.fromEntries(Object.entries(row.documents).map(([id, doc]) => [id, {
+    name: doc.name, size: doc.size,
+    ...(id === 'ethics' && doc.path ? { screening: screeningDetails(row, doc, access) } : {}),
+  }]));
   return {
     ...base, form: row.form, documents,
     ...(access === 'owner' ? {} : { reviewNote: row.review_note, reviewAt: row.review_at }),
@@ -375,6 +401,37 @@ function storageAddress(config, path) {
   return config.url + '/storage/v1' + path;
 }
 
+async function screenEthicsAttachment(config, request, row, scope) {
+  if (scope !== 'owner' && scope !== 'office') throw new PortalError(403, 'Ethics screening is unavailable for this role.');
+  const file = row.documents.ethics;
+  if (!file) throw new PortalError(404, 'Attach an ethics approval letter first.');
+  const processor = documentAIConfig();
+  if (!processor || !SCREENABLE_ETHICS_TYPES.has(file.type)) return screeningDetails(row, file, scope);
+  const job = randomUUID();
+  const identifiers = { application_id_in: row.id, object_path_in: file.path, job_in: job };
+  const started = await database(config, 'rpc/mlcc_claim_ethics_screening', { method: 'POST', body: identifiers });
+  if (started) {
+    let result;
+    try {
+      const download = await storage(config, 'object/authenticated/mlcc-documents/' + file.path);
+      const bytes = await download.arrayBuffer();
+      if (bytes.byteLength !== file.size) throw new Error('Uploaded ethics letter changed unexpectedly.');
+      const oidcToken = request.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN;
+      result = await screenEthicsFile(processor, oidcToken, file, bytes);
+    } catch (error) {
+      result = error.code === 'document-unreadable'
+        ? { status: 'manual', reason: 'unreadable' }
+        : { status: 'retryable', reason: 'provider-unavailable' };
+    }
+    await database(config, 'rpc/mlcc_finish_ethics_screening', {
+      method: 'POST', body: { ...identifiers, result_in: result },
+    });
+  }
+  const updated = await getApplication(config, row.id);
+  if (updated.documents.ethics?.path !== file.path) throw new PortalError(409, 'The ethics letter changed. Open the updated application.');
+  return screeningDetails(updated, file, scope);
+}
+
 function fileMetadata(data) {
   const name = cleanText(data.name, 170).replace(/[\\/\u0000-\u001f\u007f]/g, '_');
   const size = data.size;
@@ -392,7 +449,7 @@ async function attachFile(config, row, current, data) {
     throw new PortalError(400, 'The upload expired. Select the file again.');
   }
   const document = { ...permit.file, path: permit.path };
-  if (row.documents[permit.kind]?.path === document.path) return row;
+  if (row.documents[permit.kind]?.path === document.path) return { application: row, kind: permit.kind };
   const download = await storage(config, 'object/authenticated/mlcc-documents/' + document.path, {
     headers: { Range: 'bytes=0-11' },
   });
@@ -407,10 +464,11 @@ async function attachFile(config, row, current, data) {
   if (actualSize !== document.size || !Buffer.from(value || []).toString('hex').startsWith(signatures[document.type])) {
     throw new PortalError(422, 'The uploaded file does not match the selected format or size.');
   }
-  return updateApplication(config, row, data.version, { documents: { ...row.documents, [permit.kind]: document } });
+  const application = await updateApplication(config, row, data.version, { documents: { ...row.documents, [permit.kind]: document } });
+  return { application, kind: permit.kind };
 }
 
-async function draftAction(action, data, config, current) {
+async function draftAction(action, data, request, config, current) {
   if (current.role !== 'applicant') throw new PortalError(403, 'Select the Applicant role to manage an application.');
   if (action === 'start-draft') {
     const query = { owner_id: 'eq.' + current.user.id, status: 'eq.Draft', limit: '1' };
@@ -468,7 +526,18 @@ async function draftAction(action, data, config, current) {
       receipt: signed(config, { purpose: 'upload', id: row.id, owner: row.owner_id, kind: data.kind, path, file }, 1800),
     };
   }
-  if (action === 'attach-file') return { application: safeApplication(await attachFile(config, row, current, data), current) };
+  if (action === 'attach-file') {
+    const { application, kind } = await attachFile(config, row, current, data);
+    if (kind === 'ethics' && screeningDetails(application, application.documents.ethics, 'owner').status === 'ready') {
+      try {
+        await screenEthicsAttachment(config, request, application, 'owner');
+        return { application: safeApplication(await getApplication(config, row.id), current) };
+      } catch (error) {
+        console.error('Ethics letter screening unavailable', error.name);
+      }
+    }
+    return { application: safeApplication(application, current) };
+  }
   if (action === 'remove-file') {
     if (!DOC_IDS.has(data.kind)) throw new PortalError(400, 'Choose a valid supporting document.');
     const documents = { ...row.documents };
@@ -489,7 +558,7 @@ async function protectedAction(action, data, request, config) {
     };
   }
   if (['start-draft', 'save-draft', 'discard-draft', 'submit', 'upload-link', 'attach-file', 'remove-file'].includes(action)) {
-    return draftAction(action, data, config, current);
+    return draftAction(action, data, request, config, current);
   }
   if (action === 'list-staff' || action === 'change-access') {
     if (!current.manageAccess) throw new PortalError(403, 'Staff access management requires the Portal Manager role.');
@@ -505,6 +574,9 @@ async function protectedAction(action, data, request, config) {
   const row = await getApplication(config, data.id);
   const scope = applicationAccess(row, current);
   if (!scope) throw new PortalError(404, 'Application not found.');
+  if (action === 'screen-ethics') {
+    return { screening: await screenEthicsAttachment(config, request, row, scope) };
+  }
   if (action === 'document') {
     if (scope === 'requested' || !DOC_IDS.has(data.kind) || !row.documents[data.kind]) {
       throw new PortalError(404, 'Document not found.');
@@ -577,7 +649,7 @@ export default async function portal(request, response) {
   try {
     const config = configuration();
     if (request.method === 'GET') {
-      return send(200, { enabled: Boolean(config), google: config?.google === true });
+      return send(200, { enabled: Boolean(config), google: config?.google === true, ethicsScreening: Boolean(config && documentAIConfig()) });
     }
     if (request.method !== 'POST') return send(405, { error: 'Method not allowed.' });
     if (!config) return send(503, { error: 'Account sign-in is awaiting activation.' });

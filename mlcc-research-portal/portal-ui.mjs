@@ -19,6 +19,50 @@ const flag = status => `<span class="badge ${status === 'Draft' ? 'grey' : statu
 const personList = row => row.requested.map(consultantName).filter(Boolean).join(', ') || 'None selected';
 const backLink = '<a href="#portal" class="text-link">Back to dashboard</a>';
 
+const ETHICS_ISSUERS = { luth: 'LUTH HREC', nhrec: 'NHREC Nigeria' };
+const SCREENING_REASONS = {
+  'unsupported-format': 'PDF, JPG and PNG letters can be screened automatically. The Research Office can review this file directly.',
+  unreadable: 'The text could not be read reliably. You can upload a clearer scan or leave the letter for staff review.',
+  'ambiguous-issuer': 'Both committees appeared in likely issuer positions. Staff will identify the issuing committee.',
+  'issuer-unconfirmed': 'The issuing committee could not be identified. The Research Office will review the letter.',
+  'approval-language-unconfirmed': 'The issuing committee was found, but the approval wording needs staff review.',
+  'provider-unavailable': 'Automated screening could not run. The Research Office can still review the letter.',
+};
+
+export function ethicsScreeningPanel(screening, selectedIssuer, { busy = false, office = false, id = '' } = {}) {
+  if (!screening) return '';
+  const issuer = ETHICS_ISSUERS[screening.issuer];
+  const status = busy ? 'processing' : screening.status;
+  const labels = {
+    disabled: 'Pending service connection',
+    ready: 'Ready for screening',
+    processing: 'Reading the letter…',
+    manual: 'Staff review needed',
+    retryable: 'Screening could not run',
+  };
+  let summary = labels[status] || 'Staff review needed';
+  if (status === 'read' && issuer) {
+    summary = !selectedIssuer ? 'Issuer detected' :
+      issuer === selectedIssuer ? 'Issuer matches your selection' : 'Issuer differs from the selected committee';
+    if (office && issuer === selectedIssuer) summary = 'Issuer matches the selected committee';
+  }
+  const action = id
+    ? `data-portal-action="screen-ethics" data-id="${esc(id)}"`
+    : 'data-action="screen-ethics"';
+  return `<div class="ethics-screening" aria-live="polite">
+    <strong>Ethics letter screening</strong>
+    <span class="ethics-screening-status">${esc(summary)}</span>
+    ${!busy && screening.needsReview && status !== 'processing' ? '<span class="badge amber">Flagged for Research Office review</span>' : ''}
+    ${issuer ? `<span>Detected issuer ${esc(issuer)}${screening.page ? ' · Page ' + esc(screening.page) : ''}</span>` : ''}
+    ${screening.reference ? `<span>Reference read ${esc(screening.reference)}</span>` : ''}
+    ${office && screening.excerpt ? `<blockquote>${esc(screening.excerpt)}</blockquote>` : ''}
+    ${SCREENING_REASONS[screening.reason] && !busy ? `<span>${SCREENING_REASONS[screening.reason]}</span>` : ''}
+    ${!busy && screening.canScreen ? `<button type="button" class="text-link" ${action}>
+      ${status === 'retryable' ? 'Retry screening' : 'Screen ethics letter'}</button>` : ''}
+    ${status === 'read' ? '<span>The Research Office verifies the original approval letter.</span>' : ''}
+  </div>`;
+}
+
 const authPages = new Set(['sign-in', 'activate-account', 'reset-password', 'set-password', 'verify-email']);
 const accountPages = new Set(['portal', 'office', 'consultant', 'manage-access']);
 
@@ -180,7 +224,8 @@ export function createPortal({ redraw, go, toast, notice, setDraft, flushDraft, 
       ${rows.map(row => `<tr><td><a href="#portal-application/${row.id}" class="text-link">${esc(row.form.fields.title)}</a>
       <small>${esc(row.reference)} · ${esc(date(row.submittedAt))}</small></td>
       <td>${esc(row.form.fields.name)}<small>${esc(row.form.fields.institution)}</small></td>
-      <td>${esc(personList(row))}</td><td>${esc(consultantName(row.assigned) || 'Awaiting assignment')}</td><td>${flag(row.status)}</td></tr>`).join('')}
+      <td>${esc(personList(row))}</td><td>${esc(consultantName(row.assigned) || 'Awaiting assignment')}</td><td>${flag(row.status)}
+      ${row.documents?.ethics?.screening?.needsReview ? '<small><span class="badge amber">Ethics letter flagged for review</span></small>' : ''}</td></tr>`).join('')}
       </tbody></table></div>`;
   }
 
@@ -225,7 +270,8 @@ export function createPortal({ redraw, go, toast, notice, setDraft, flushDraft, 
         `<div class="review-item"><span>${label}</span><p>${esc(value)}</p></div>`).join('');
     const attachments = hasFullAccess ? `<h2>Supporting documents</h2><ul class="portal-document-list">
       ${Object.entries(row.documents || {}).map(([kind, doc]) => `<li><strong>${esc(DOCUMENTS.find(item => item.id === kind)?.name || kind)}</strong>
-      <span>${esc(doc.name)}</span><button type="button" class="text-link" data-portal-action="document" data-id="${row.id}" data-kind="${esc(kind)}">Download</button></li>`).join('') ||
+      <span>${esc(doc.name)}</span><button type="button" class="text-link" data-portal-action="document" data-id="${row.id}" data-kind="${esc(kind)}">Download</button>
+      ${kind === 'ethics' ? ethicsScreeningPanel(doc.screening, fields.ethicsBody, { office: row.access === 'office', id: row.id }) : ''}</li>`).join('') ||
       '<li>No documents attached.</li>'}</ul>` : '';
     const identity = `<input type="hidden" name="id" value="${row.id}"><input type="hidden" name="version" value="${row.version}">`;
     const officeActions = current.permissions.decide && row.status !== 'Approved'
@@ -389,6 +435,16 @@ export function createPortal({ redraw, go, toast, notice, setDraft, flushDraft, 
       } else if (action === 'requests' || action === 'reviews') {
         consultantTab = action;
         redraw();
+      } else if (action === 'screen-ethics') {
+        if (target.disabled) return;
+        target.disabled = true;
+        target.textContent = 'Reading the letter…';
+        try {
+          const { screening } = await call('screen-ethics', { id: target.dataset.id });
+          setEthicsScreening(target.dataset.id, screening);
+        } finally {
+          redraw();
+        }
       } else if (action === 'document') {
         const { url } = await call('document', { id: target.dataset.id, kind: target.dataset.kind });
         const download = document.createElement('a');
@@ -426,10 +482,16 @@ export function createPortal({ redraw, go, toast, notice, setDraft, flushDraft, 
     document.getElementById('office-rows').innerHTML = officeRows(rows);
   });
 
+  function setEthicsScreening(id, screening) {
+    const file = current?.applications.find(application => application.id === id)?.documents?.ethics;
+    if (file?.screening?.fileId === screening.fileId) file.screening = screening;
+  }
+
   return {
-    start, screen, isAccountRoute, startDraft, call, refresh, syncApplication,
+    start, screen, isAccountRoute, startDraft, call, refresh, syncApplication, setEthicsScreening,
     get account() { return current; },
     get ready() { return ready; },
     get enabled() { return config?.enabled === true; },
+    get ethicsScreeningEnabled() { return config?.ethicsScreening === true; },
   };
 }

@@ -48,6 +48,10 @@
 .portal-document-list { list-style: none; padding: 0; }
 .portal-document-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .8rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
 .portal-document-list span { color: var(--muted); overflow-wrap: anywhere; }
+.ethics-screening { display: grid; gap: .3rem; padding: .8rem; margin-top: .65rem; width: 100%; background: #f0f5f0; border: 1px solid var(--line); border-radius: .45rem; font-size: .82rem; }
+.ethics-screening-status { color: var(--ink); font-weight: 650; }
+.ethics-screening blockquote { margin: .2rem 0; padding-left: .65rem; border-left: 2px solid var(--green); overflow-wrap: anywhere; }
+.ethics-screening button { justify-self: start; }
 .portal-action-box { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: end; margin-top: 1.4rem; }
 .portal-action-box form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
 .portal-action-box .field { min-width: min(100%, 250px); }
